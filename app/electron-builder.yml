@@ -1,0 +1,51 @@
+# Windows installer (.exe) and Microsoft Store package (.appx / MSIX).
+# Build:  npm run dist:win      (on Windows, or in the GitHub Actions workflow)
+appId: com.anyfilestudio.app
+productName: AnyFile Studio
+copyright: Copyright © 2026 AnyFile Studio
+electronVersion: 38.4.0
+directories:
+  app: build/electron-app
+  buildResources: build
+  output: release
+asar: true
+files:
+  - "**/*"
+win:
+  icon: build/icon.png
+  target:
+    - target: nsis
+      arch: [x64]
+    - target: appx
+      arch: [x64, arm64]
+  fileAssociations:
+    - { ext: pdf, name: PDF document, description: PDF document, role: Editor }
+    - { ext: [docx, doc, odt, rtf], name: Word document, description: Document, role: Editor }
+    - { ext: [xlsx, xls, ods, csv], name: Spreadsheet, description: Spreadsheet, role: Editor }
+    - { ext: [pptx], name: Presentation, description: Presentation, role: Viewer }
+    - { ext: [png, jpg, jpeg, webp, gif, bmp, heic, heif, tif, tiff, avif, psd, cr2, cr3, nef, arw, dng, raf, orf, rw2], name: Image, description: Image, role: Editor }
+    - { ext: [mp4, mov, mkv, webm, avi, mp3, wav, m4a, flac, ogg], name: Media, description: Audio or video, role: Viewer }
+    - { ext: [txt, md, json, xml, yaml, yml, log, js, ts, py, java, c, cpp, cs, go, rs, html, css, sql], name: Text, description: Text or code, role: Editor }
+    - { ext: [zip, epub], name: Archive, description: Archive or eBook, role: Viewer }
+nsis:
+  oneClick: false
+  perMachine: false
+  allowToChangeInstallationDirectory: true
+  createDesktopShortcut: true
+  shortcutName: AnyFile Studio
+  artifactName: AnyFile-Studio-Setup-${version}-${arch}.${ext}
+appx:
+  # Replace these three values with the ones Microsoft Partner Center shows for your app
+  # (Product management › Product identity) before uploading to the Microsoft Store.
+  identityName: AnyFileStudio.AnyFileStudio
+  publisher: CN=00000000-0000-0000-0000-000000000000
+  publisherDisplayName: AnyFile Studio
+  displayName: AnyFile Studio
+  applicationId: AnyFileStudio
+  backgroundColor: "#1f6feb"
+  languages: [en-US]
+  artifactName: AnyFile-Studio-${version}-${arch}.${ext}
+linux:
+  target: [AppImage]
+  category: Office
+  icon: build/icon.png
