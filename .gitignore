@@ -7,3 +7,5 @@ app/public/vendor/
 app/release/
 app/android/app/build/
 app/android/.gradle/
+app/build/electron-app/
+app/release-android/

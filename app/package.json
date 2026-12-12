@@ -1,6 +1,6 @@
 {
   "name": "anyfile-studio",
-  "version": "0.1.0",
+  "version": "1.0.0",
   "description": "Offline app to open, edit and convert PDFs, images, Word docs, spreadsheets and text files",
   "scripts": {
     "dev": "vite",
@@ -10,7 +10,10 @@
     "vendor": "node scripts/copy-vendor.mjs",
     "predev": "node scripts/copy-vendor.mjs",
     "prebuild": "node scripts/copy-vendor.mjs",
-    "test:tools": "node tests/tools.cjs"
+    "test:tools": "node tests/tools.cjs",
+    "dist:win": "npm run build && node scripts/stage-electron.mjs && electron-builder --win --publish never",
+    "electron:smoke": "node scripts/stage-electron.mjs && electron build/electron-app --smoke-test",
+    "icons": "node scripts/make-icons.cjs"
   },
   "license": "Apache-2.0",
   "dependencies": {
@@ -56,10 +59,12 @@
     "@vitejs/plugin-react": "^4.3.4",
     "electron": "^38.4.0",
     "electron-builder": "^26.0.12",
+    "playwright": "^1.63.0",
     "typescript": "^5.7.3",
     "vite": "^6.0.7",
     "vite-plugin-pwa": "^0.21.1"
   },
   "private": true,
-  "type": "module"
+  "type": "module",
+  "author": "AnyFile Studio"
 }
