@@ -25,22 +25,27 @@ function loadFactory(): Promise<any> {
 export async function runQpdf(input: Uint8Array, args: string[]): Promise<Uint8Array> {
   const create = await loadFactory();
   const errors: string[] = [];
-  const mod = await create({
-    locateFile: () => assetUrl("vendor/qpdf/qpdf.wasm"),
-    noInitialRun: true,
-    print: (t: string) => errors.push(t),
-    printErr: (t: string) => errors.push(t),
-  });
-  mod.FS.writeFile("/in.pdf", input);
+  // The engine binds console.log/error when it is created and prints its messages there;
+  // collect them (to show a clear error) instead of spamming the console.
+  const { log, error } = console;
+  const sink = (...a: unknown[]) => void errors.push(a.join(" "));
+  console.log = console.error = sink;
+  let mod: any;
   let code: number;
   try {
-    code = mod.callMain([...args.map((a) => (a === "{in}" ? "/in.pdf" : a)), "/out.pdf"]);
-  } catch (e: any) {
-    code = typeof e?.status === "number" ? e.status : 2;
+    mod = await create({ locateFile: () => assetUrl("vendor/qpdf/qpdf.wasm"), noInitialRun: true, print: sink, printErr: sink });
+    mod.FS.writeFile("/in.pdf", input);
+    try {
+      code = mod.callMain([...args.map((a) => (a === "{in}" ? "/in.pdf" : a)), "/out.pdf"]);
+    } catch (e: any) {
+      code = typeof e?.status === "number" ? e.status : 2;
+    }
+  } finally {
+    Object.assign(console, { log, error });
   }
   // qpdf exit codes: 0 ok, 3 ok-with-warnings, 2 error
   if (code !== 0 && code !== 3) {
-    const msg = errors.join(" ").replace(/\/in\.pdf:?\s*/g, "");
+    const msg = errors.join(" ").replace(/\/in\.pdf:?\s*/g, "").replace(/this\.program:?\s*/g, "");
     if (/invalid password/i.test(msg)) throw new Error("Wrong password.");
     throw new Error(msg.slice(0, 300) || "QPDF could not process this file.");
   }

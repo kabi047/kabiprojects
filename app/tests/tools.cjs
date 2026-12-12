@@ -20,8 +20,9 @@ const sh = (cmd, args) => execFileSync(cmd, args, { stdio: "pipe" });
 sh("ffmpeg", ["-y", "-f", "lavfi", "-i", "testsrc=size=320x240:rate=15", "-f", "lavfi", "-i", "sine=frequency=440", "-t", "3", "-c:v", "libx264", "-pix_fmt", "yuv420p", "-c:a", "aac", "-shortest", path.join(SM, "clip.mp4")]);
 sh("ffmpeg", ["-y", "-f", "lavfi", "-i", "sine=frequency=330", "-t", "2", path.join(SM, "tone.wav")]);
 sh("ffmpeg", ["-y", "-f", "lavfi", "-i", "sine=frequency=550", "-t", "1", path.join(SM, "tone2.mp3")]);
-sh("convert", ["-size", "640x480", "gradient:#2a6cff-#ffd400", "-gravity", "center", "-pointsize", "48", "-annotate", "0", "Hello OCR 2024", path.join(SM, "photo.jpg")]);
-sh("exiftool", ["-overwrite_original", "-GPSLatitude=48.85", "-GPSLongitude=2.29", "-Make=TestCam", path.join(SM, "photo.jpg")]).toString?.call;
+sh("convert", ["-size", "900x500", "xc:white", "-fill", "black", "-gravity", "center", "-pointsize", "56", "-annotate", "0", "Hello OCR 2024\nprivate offline scan", path.join(SM, "photo.jpg")]);
+const EXIF = path.join(__dirname, "fixtures", "exif.py");
+sh("python3", [EXIF, "add", path.join(SM, "photo.jpg")]);
 sh("convert", ["-size", "300x200", "xc:#3a3", path.join(SM, "green.png")]);
 sh("convert", ["-size", "200x300", "xc:#a33", path.join(SM, "red.tiff")]);
 
@@ -71,7 +72,8 @@ sh("convert", ["-size", "200x300", "xc:#a33", path.join(SM, "red.tiff")]);
     const p = pane();
     await p.locator(".tool-files input[type=file]:not([capture])").setInputFiles(inputs);
     for (const [label, v] of Object.entries(opts)) {
-      const field = p.locator(".field", { hasText: label }).first();
+      const esc = label.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+      const field = p.locator(".field").filter({ has: page.locator(":scope > span", { hasText: new RegExp("^" + esc) }) }).first();
       const el = field.locator("select, input").first();
       const tag = await el.evaluate((e) => e.tagName + ":" + (e.type || ""));
       if (tag.startsWith("SELECT")) await el.selectOption(String(v));
@@ -123,7 +125,9 @@ sh("convert", ["-size", "200x300", "xc:#a33", path.join(SM, "red.tiff")]);
   await step("rotate", async () => {
     const r = await tool("Rotate PDF", files("sample.pdf"), { Rotate: "180" });
     const d = await PDFDocument.load(fs.readFileSync(r.saved[0]));
-    ok("rotate pdf", d.getPages().every((p) => p.getRotation().angle === 180));
+    const src = await PDFDocument.load(fs.readFileSync(path.join(SM, "sample.pdf")));
+    const want = src.getPages().map((p) => (p.getRotation().angle + 180) % 360);
+    ok("rotate pdf", d.getPages().every((p, i) => p.getRotation().angle === want[i]), d.getPages().map((p) => p.getRotation().angle).join());
   });
   await step("compress", async () => {
     const r = await tool("Compress PDF", files("sample.pdf"), { Compression: "lossless" });
@@ -227,9 +231,9 @@ sh("convert", ["-size", "200x300", "xc:#a33", path.join(SM, "red.tiff")]);
     const b = await tool("Convert images", files("green.png"), { "Convert to": "bmp" });
     ok("png to bmp", fs.readFileSync(b.saved[0]).subarray(0, 2).toString() === "BM");
     const m = await tool("Remove photo location & metadata", files("photo.jpg"));
-    const before = sh("exiftool", ["-GPSLatitude", path.join(SM, "photo.jpg")]).toString();
-    const after = sh("exiftool", ["-GPSLatitude", "-Make", m.saved[0]]).toString();
-    ok("strip gps", before.includes("48") && !after.trim(), JSON.stringify(after));
+    const before = sh("python3", [EXIF, "read", path.join(SM, "photo.jpg")]).toString().trim();
+    const after = sh("python3", [EXIF, "read", m.saved[0]]).toString().trim();
+    ok("strip gps", before === "gps=True make=TestCam" && after === "gps=False make=", before + " → " + after);
     const w = await tool("Watermark images", files("green.png"));
     ok("watermark image", w.saved && fs.statSync(w.saved[0]).size > 0);
     const rt = await tool("Rotate & flip images", files("green.png"));

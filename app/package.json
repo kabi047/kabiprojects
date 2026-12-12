@@ -9,7 +9,8 @@
     "test:e2e": "node tests/e2e.cjs",
     "vendor": "node scripts/copy-vendor.mjs",
     "predev": "node scripts/copy-vendor.mjs",
-    "prebuild": "node scripts/copy-vendor.mjs"
+    "prebuild": "node scripts/copy-vendor.mjs",
+    "test:tools": "node tests/tools.cjs"
   },
   "license": "Apache-2.0",
   "dependencies": {

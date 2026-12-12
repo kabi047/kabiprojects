@@ -88,12 +88,12 @@ export const MEDIA_TOOLS: ToolDef[] = [
     options: [
       { key: "start", label: "Start (seconds or mm:ss)", type: "text", default: "0:00" },
       { key: "end", label: "End (empty = to the end)", type: "text", default: "" },
-      { key: "exact", label: "Frame-exact cut (slower, re-encodes)", type: "checkbox", default: false },
+      { key: "fast", label: "Fast cut without re-encoding (may start a few seconds early)", type: "checkbox", default: false },
     ],
     async run([f], o, ctx) {
       const ext = (f.name.split(".").pop() || "mp4").toLowerCase();
       const name = `${stem(f)}-trimmed.${ext}`;
-      const codec = o.exact ? (VIDEO_CODECS[ext] ?? (AUDIO_CODECS[ext]?.("192") || [])) : ["-c", "copy", "-avoid_negative_ts", "make_zero"];
+      const codec = !o.fast ? (VIDEO_CODECS[ext] ?? (AUDIO_CODECS[ext]?.("192") || [])) : ["-c", "copy", "-avoid_negative_ts", "make_zero"];
       return { files: [out(name, await ff(f, [...trimArgs(o), ...codec], name, ctx, "Trimming"))] };
     },
   },

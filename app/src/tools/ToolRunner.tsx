@@ -54,7 +54,7 @@ export default function ToolRunner({ tool, initialFiles = [], onOpen }: Props) {
       const r = await tool.run(files, opts, { progress: (msg, ratio) => setProgress({ msg, ratio }) });
       setResult(r);
     } catch (e: any) {
-      console.error(e);
+      console.warn(e);
       setError(e?.message ?? String(e));
     } finally {
       setRunning(false);
