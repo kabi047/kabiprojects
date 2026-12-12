@@ -159,18 +159,22 @@ jobs:
           disable-animations: true
           script: |
             adb install -r apk/AnyFile-Studio-debug.apk
+            adb logcat -c
             adb shell monkey -p com.anyfilestudio.app -c android.intent.category.LAUNCHER 1
-            sleep 25
+            sleep 30
             adb exec-out screencap -p > screen.png
-            adb shell uiautomator dump /sdcard/ui.xml && adb pull /sdcard/ui.xml ui.xml
-            grep -o 'Every file tool[^"]*' ui.xml && grep -q 'Merge PDF' ui.xml
+            adb logcat -d > logcat.txt
+            grep -E "Capacitor|chromium|AndroidRuntime" logcat.txt | tail -40 || true
+            adb shell dumpsys activity activities | grep -E "mResumedActivity|topResumedActivity" || true
+            ! grep -q "FATAL EXCEPTION" logcat.txt
+            grep -E "ANYFILE_READY tools=[1-9][0-9]" logcat.txt
       - uses: actions/upload-artifact@v4
         if: always()
         with:
           name: android-screenshot
           path: |
             screen.png
-            ui.xml
+            logcat.txt
 
   release:
     name: GitHub Release

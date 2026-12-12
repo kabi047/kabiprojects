@@ -62,6 +62,11 @@ export default function App() {
     });
   }, []);
 
+  // Startup marker: release builds don't print it; CI checks for it in debug logs.
+  useEffect(() => {
+    console.info(`ANYFILE_READY tools=${document.querySelectorAll(".tool-card").length}`);
+  }, []);
+
   // OS integration: "Open with", Android back button, desktop file arguments.
   useEffect(
     () =>
