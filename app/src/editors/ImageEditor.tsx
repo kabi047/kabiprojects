@@ -1,6 +1,8 @@
 import { useEffect, useRef, useState } from "react";
 import { PDFDocument } from "pdf-lib";
-import { baseName, canvasToBlob, downloadBlob, formatBytes, loadImage } from "../utils";
+import { baseName, canvasToBlob, downloadBlob, formatBytes } from "../utils";
+import { decodeImage } from "../engines/imageDecode";
+import { ask } from "../dialogs";
 import { appendImagesAsPages } from "../pdfTools";
 
 type Mode = "none" | "crop" | "draw" | "text";
@@ -39,19 +41,18 @@ export default function ImageEditor({ file }: { file: File }) {
   const drawTarget = useRef<HTMLCanvasElement | null>(null);
 
   useEffect(() => {
-    const url = URL.createObjectURL(file);
-    loadImage(url)
-      .then((img) => {
+    decodeImage(file)
+      .then((src) => {
+        // copy so edits never touch a decoder-owned canvas
         const c = document.createElement("canvas");
-        c.width = img.naturalWidth || 1024;
-        c.height = img.naturalHeight || 768;
-        c.getContext("2d")!.drawImage(img, 0, 0, c.width, c.height);
+        c.width = src.width || 1024;
+        c.height = src.height || 768;
+        c.getContext("2d")!.drawImage(src, 0, 0);
         setCanvas(c);
         const ext = file.name.toLowerCase();
-        setFormat(ext.endsWith(".png") ? "image/png" : ext.endsWith(".webp") ? "image/webp" : "image/jpeg");
+        setFormat(ext.endsWith(".png") || ext.endsWith(".gif") || ext.endsWith(".svg") ? "image/png" : ext.endsWith(".webp") ? "image/webp" : "image/jpeg");
       })
-      .catch((e) => setError(e.message))
-      .finally(() => URL.revokeObjectURL(url));
+      .catch((e) => setError(e.message || "This image can't be opened."));
   }, [file]);
 
   // Show the working canvas.
@@ -163,10 +164,10 @@ export default function ImageEditor({ file }: { file: File }) {
     };
   };
 
-  const onDown = (e: React.PointerEvent) => {
+  const onDown = async (e: React.PointerEvent) => {
     if (!canvas || mode === "none") return;
     const p = toImg(e);
-    (e.currentTarget as Element).setPointerCapture(e.pointerId);
+    if (mode !== "text") (e.currentTarget as Element).setPointerCapture(e.pointerId);
     if (mode === "crop") {
       drawing.current = p;
       setCrop({ x: p.x, y: p.y, w: 0, h: 0 });
@@ -181,7 +182,7 @@ export default function ImageEditor({ file }: { file: File }) {
       ctx.arc(p.x, p.y, brush / 2, 0, Math.PI * 2);
       ctx.fill();
     } else if (mode === "text") {
-      const text = prompt("Text to add:");
+      const text = await ask("Text to add:");
       if (!text) return;
       const c = cloneCanvas(canvas);
       const ctx = c.getContext("2d")!;

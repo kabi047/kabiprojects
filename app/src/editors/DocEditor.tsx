@@ -1,84 +1,11 @@
 import { useEffect, useRef, useState } from "react";
-import { marked } from "marked";
-import JSZip from "jszip";
+import { loadAsHtml } from "../engines/docLoad";
 import { htmlToDocx, htmlToMarkdown } from "../docxExport";
 import { baseName, downloadBlob, escapeHtml, extOf, printHtml } from "../utils";
+import { ask } from "../dialogs";
 
-/** Convert whatever document we were given into editable HTML. */
-async function loadAsHtml(file: File): Promise<{ html: string; note?: string }> {
-  const ext = extOf(file.name);
-  if (ext === "docx") {
-    const mammoth: any = (await import("mammoth")).default ?? (await import("mammoth"));
-    const res = await mammoth.convertToHtml({ arrayBuffer: await file.arrayBuffer() });
-    const lost = res.messages.filter((m: any) => m.type === "warning").length;
-    return { html: res.value, note: lost ? "Some advanced Word formatting (e.g. text boxes, exact fonts) isn't shown." : undefined };
-  }
-  if (ext === "md" || ext === "markdown") return { html: await marked.parse(await file.text()) };
-  if (ext === "html" || ext === "htm") {
-    const doc = new DOMParser().parseFromString(await file.text(), "text/html");
-    doc.querySelectorAll("script, style, link, meta").forEach((n) => n.remove());
-    return { html: doc.body.innerHTML };
-  }
-  if (ext === "odt") {
-    const zip = await JSZip.loadAsync(await file.arrayBuffer());
-    const xml = await zip.file("content.xml")?.async("string");
-    if (!xml) throw new Error("Not a valid OpenDocument file");
-    const doc = new DOMParser().parseFromString(xml, "application/xml");
-    const out: string[] = [];
-    doc.querySelectorAll("h, p, list-item").forEach((n) => {
-      if (n.localName === "list-item") return;
-      const text = escapeHtml(n.textContent ?? "");
-      if (n.localName === "h") out.push(`<h${n.getAttribute("text:outline-level") ?? 2}>${text}</h${n.getAttribute("text:outline-level") ?? 2}>`);
-      else out.push(`<p>${text || "<br>"}</p>`);
-    });
-    return { html: out.join(""), note: "OpenDocument opened as plain paragraphs (formatting simplified)." };
-  }
-  if (ext === "rtf") {
-    return { html: textToHtml(rtfToText(await file.text())), note: "RTF opened as plain text (formatting simplified)." };
-  }
-  if (ext === "doc") {
-    // Old binary Word: pull out readable text runs.
-    const bytes = new Uint8Array(await file.arrayBuffer());
-    const text = extractLegacyText(bytes);
-    return { html: textToHtml(text), note: "Old .doc format: only the text could be recovered. Save as .docx to keep it." };
-  }
-  return { html: textToHtml(await file.text()) };
-}
-
-function textToHtml(text: string) {
-  return text
-    .split(/\r?\n/)
-    .map((l) => `<p>${l ? escapeHtml(l) : "<br>"}</p>`)
-    .join("");
-}
-
-function rtfToText(rtf: string) {
-  return rtf
-    .replace(/\\par[d]?/g, "\n")
-    .replace(/\{\\\*[^{}]*\}/g, "")
-    .replace(/\\'([0-9a-f]{2})/gi, (_, h) => String.fromCharCode(parseInt(h, 16)))
-    .replace(/\\u(-?\d+)\??/g, (_, n) => String.fromCharCode(n < 0 ? +n + 65536 : +n))
-    .replace(/\\[a-z]+-?\d* ?/gi, "")
-    .replace(/[{}]/g, "")
-    .replace(/\n{3,}/g, "\n\n")
-    .trim();
-}
-
-function extractLegacyText(bytes: Uint8Array) {
-  // Word 97-2003 stores text as UTF-16LE or 8-bit; take long printable runs of either.
-  const runs: string[] = [];
-  let cur = "";
-  for (let i = 0; i + 1 < bytes.length; i += 2) {
-    const c = bytes[i] | (bytes[i + 1] << 8);
-    if ((c >= 32 && c < 0xd800) || c === 13 || c === 10 || c === 9) cur += c === 13 ? "\n" : String.fromCharCode(c);
-    else {
-      if (cur.replace(/\s/g, "").length > 20) runs.push(cur);
-      cur = "";
-    }
-  }
-  if (cur.replace(/\s/g, "").length > 20) runs.push(cur);
-  return runs.join("\n").trim() || "(No readable text found)";
-}
+const saveSelection = () => { const s = window.getSelection(); return s && s.rangeCount ? s.getRangeAt(0).cloneRange() : null; };
+const restoreSelection = (r: Range | null) => { if (!r) return; const s = window.getSelection()!; s.removeAllRanges(); s.addRange(r); };
 
 const exec = (cmd: string, value?: string) => document.execCommand(cmd, false, value);
 
@@ -109,7 +36,7 @@ export default function DocEditor({ file }: { file: File }) {
   const save = async (kind: "docx" | "pdf" | "html" | "md" | "txt") => {
     const el = editor.current!;
     if (kind === "docx") downloadBlob(await htmlToDocx(el), `${name}.docx`);
-    else if (kind === "pdf") printHtml(name, el.innerHTML);
+    else if (kind === "pdf") await printHtml(name, el.innerHTML);
     else if (kind === "html")
       downloadBlob(
         new Blob([`<!doctype html><html><head><meta charset="utf-8"><title>${escapeHtml(name)}</title></head><body>${el.innerHTML}</body></html>`], { type: "text/html" }),
@@ -136,10 +63,15 @@ export default function DocEditor({ file }: { file: File }) {
     input.click();
   };
 
-  const insertTable = () => {
-    const rows = Math.max(1, Math.min(50, +(prompt("Rows?", "3") ?? 0)));
-    const cols = Math.max(1, Math.min(20, +(prompt("Columns?", "3") ?? 0)));
-    if (!rows || !cols) return;
+  const insertTable = async () => {
+    const sel = saveSelection();
+    const r = await ask("Rows?", "3");
+    if (r == null) return;
+    const c = await ask("Columns?", "3");
+    if (c == null) return;
+    const rows = Math.max(1, Math.min(50, +r || 1));
+    const cols = Math.max(1, Math.min(20, +c || 1));
+    restoreSelection(sel);
     const row = "<tr>" + "<td><br></td>".repeat(cols) + "</tr>";
     exec("insertHTML", `<table style="border-collapse:collapse;width:100%">${row.repeat(rows)}</table><p><br></p>`);
   };
@@ -179,7 +111,7 @@ export default function DocEditor({ file }: { file: File }) {
           <button className="btn" onClick={() => exec("justifyRight")} title="Align right">⯈</button>
         </div>
         <div className="group">
-          <button className="btn" onClick={() => { const u = prompt("Link address:"); if (u) exec("createLink", u); }}>Link</button>
+          <button className="btn" onMouseDown={(e) => e.preventDefault()} onClick={async () => { const sel = saveSelection(); const u = await ask("Link address:", "https://"); restoreSelection(sel); if (u) exec("createLink", u); }}>Link</button>
           <button className="btn" onClick={insertImage}>Image</button>
           <button className="btn" onClick={insertTable}>Table</button>
           <button className="btn" onClick={() => exec("insertHorizontalRule")}>―</button>

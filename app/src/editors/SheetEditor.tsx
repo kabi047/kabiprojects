@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import * as XLSX from "xlsx";
 import { baseName, downloadBlob, escapeHtml, extOf, printHtml } from "../utils";
+import { ask, confirmBox } from "../dialogs";
 
 type Grid = string[][];
 type Sheet = { name: string; grid: Grid };
@@ -144,8 +145,8 @@ export default function SheetEditor({ file }: { file: File }) {
     delRow: () => setGrid((g) => (g.length > 1 ? g.filter((_, i) => i !== sel[0]) : g)),
     addCol: () => setGrid((g) => g.map((r) => [...r.slice(0, sel[1] + 1), "", ...r.slice(sel[1] + 1)])),
     delCol: () => setGrid((g) => (g[0].length > 1 ? g.map((r) => r.filter((_, i) => i !== sel[1])) : g)),
-    sort: (dir: 1 | -1) => {
-      const hasHeader = confirm("Does row 1 contain headers? (OK = keep row 1 at the top)");
+    sort: async (dir: 1 | -1) => {
+      const hasHeader = await confirmBox("Does row 1 contain headers? They will stay at the top.", "Yes, keep row 1");
       setGrid((g) => {
         const head = hasHeader ? g.slice(0, 1) : [];
         const body = g.slice(head.length);
@@ -164,12 +165,12 @@ export default function SheetEditor({ file }: { file: File }) {
       setSheets((ss) => [...ss, { name: `Sheet${ss.length + 1}`, grid: normalize([[""]]) }]);
       setActive(sheets.length);
     },
-    renameSheet: () => {
-      const n = prompt("Sheet name:", sheet.name);
+    renameSheet: async () => {
+      const n = await ask("Sheet name:", sheet.name);
       if (n) setSheets((ss) => ss.map((s, i) => (i === active ? { ...s, name: n.slice(0, 31) } : s)));
     },
-    deleteSheet: () => {
-      if (sheets.length < 2 || !confirm(`Delete sheet "${sheet.name}"?`)) return;
+    deleteSheet: async () => {
+      if (sheets.length < 2 || !(await confirmBox(`Delete sheet "${sheet.name}"?`, "Delete"))) return;
       setSheets((ss) => ss.filter((_, i) => i !== active));
       setActive(0);
     },
@@ -188,7 +189,7 @@ export default function SheetEditor({ file }: { file: File }) {
     if (fmt === "pdf") {
       const g = trimmed(sheet.grid);
       const html = `<h2>${escapeHtml(sheet.name)}</h2><table>${g.map((r) => `<tr>${r.map((v) => `<td>${escapeHtml(v)}</td>`).join("")}</tr>`).join("")}</table>`;
-      return printHtml(name, html, "body{max-width:none;font-family:system-ui;font-size:12px}");
+      return printHtml(name, html, "table{font-size:11px}", true);
     }
     if (fmt === "csv") {
       // Written straight from the grid so formulas and text keep exactly what the user typed.
@@ -233,7 +234,7 @@ export default function SheetEditor({ file }: { file: File }) {
             <div className="menu-items">
               <button onClick={() => save("ods")}>OpenDocument (.ods)</button>
               <button onClick={() => save("html")}>Web page (.html)</button>
-              <button onClick={() => save("pdf")}>Print / PDF</button>
+              <button onClick={() => save("pdf")}>PDF (.pdf)</button>
             </div>
           </details>
         </div>

@@ -95,6 +95,8 @@ const ok = (name, cond, extra = "") => { results.push(`${cond ? "PASS" : "FAIL"}
   await pane().getByRole("button", { name: "Text", exact: true }).click();
   const cb2 = await pane().locator(".img-canvas").boundingBox();
   await page.mouse.click(cb2.x + 20, cb2.y + 20);
+  await page.locator(".dialog-input").fill("Hi there");
+  await page.keyboard.press("Enter");
   await page.screenshot({ path: path.join(shots, "image.png") });
   const dims = await pane().locator(".image-stage p").innerText();
   p = await download(() => pane().getByRole("button", { name: "Download image" }).click());
@@ -144,15 +146,16 @@ const ok = (name, cond, extra = "") => { results.push(`${cond ? "PASS" : "FAIL"}
   await page.screenshot({ path: path.join(shots, "md.png") });
   await open("data.json");
   await pane().getByRole("button", { name: "Format" }).click();
-  ok("json format", (await pane().locator("textarea").inputValue()).includes('\n  "a": 1'));
+  await page.waitForTimeout(200);
+  ok("json format", (await pane().locator(".cm-content").innerText()).includes('"a": 1') && (await pane().locator(".cm-line").count()) > 3);
   await open("blob.bin");
   ok("hex view", (await pane().locator(".hex").innerText()).includes("00 01 02 03 ff 41 42 43"));
   await pane().locator(".openwith select").selectOption("text");
-  await pane().locator("textarea").waitFor({ timeout: 5000 }); ok("open with text", true);
+  await pane().locator(".cm-content").waitFor({ timeout: 5000 }); ok("open with text", true);
 
   // ---- New blank + batch ----
   await page.click(".brand");
-  await page.getByRole("button", { name: /Spreadsheet/ }).click();
+  await page.locator(".create-row").getByRole("button", { name: /Spreadsheet/ }).click();
   await pane().locator(".grid").waitFor({ timeout: 5000 }); ok("new sheet", true);
 
   // ---- Offline ----

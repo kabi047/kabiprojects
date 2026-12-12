@@ -1,12 +1,8 @@
+import { saveFile } from "./platform";
+
+/** Save a file: native Save dialog on Windows, Documents folder on Android, download on the web. */
 export function downloadBlob(blob: Blob, filename: string) {
-  const url = URL.createObjectURL(blob);
-  const a = document.createElement("a");
-  a.href = url;
-  a.download = filename;
-  document.body.appendChild(a);
-  a.click();
-  a.remove();
-  setTimeout(() => URL.revokeObjectURL(url), 10_000);
+  return saveFile(blob, filename);
 }
 
 export function extOf(name: string): string {
@@ -50,18 +46,9 @@ export function escapeHtml(s: string): string {
   return s.replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]!);
 }
 
-/** Opens a print window for the given HTML — the user can pick "Save as PDF". */
-export function printHtml(title: string, bodyHtml: string, extraCss = "") {
-  const w = window.open("", "_blank");
-  if (!w) {
-    alert("Allow pop-ups to print or save as PDF.");
-    return;
-  }
-  w.document.write(`<!doctype html><html><head><meta charset="utf-8"><title>${escapeHtml(title)}</title>
-<style>body{font-family:Georgia,serif;max-width:780px;margin:32px auto;line-height:1.5;color:#111}
-table{border-collapse:collapse}td,th{border:1px solid #999;padding:4px 8px}img{max-width:100%}${extraCss}</style>
-</head><body>${bodyHtml}</body></html>`);
-  w.document.close();
-  w.focus();
-  setTimeout(() => w.print(), 300);
+/** Render HTML to a real PDF file and save it (works offline in every shell — no print dialog). */
+export async function printHtml(title: string, bodyHtml: string, extraCss = "", landscape = false) {
+  const { htmlToPdf } = await import("./renderPdf");
+  const bytes = await htmlToPdf(bodyHtml, { css: extraCss, landscape });
+  await saveFile(new Blob([bytes], { type: "application/pdf" }), `${title.replace(/\.[a-z0-9]+$/i, "")}.pdf`);
 }

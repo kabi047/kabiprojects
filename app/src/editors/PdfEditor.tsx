@@ -3,6 +3,7 @@ import { PDFDocument, PDFPage, StandardFonts, degrees, rgb, PDFFont } from "pdf-
 import { appendImagesAsPages, embedImage, loadPdfJs, rasterCompress, renderPageToCanvas } from "../pdfTools";
 import { baseName, canvasToBlob, downloadBlob, formatBytes } from "../utils";
 import SignaturePad from "./SignaturePad";
+import { notify } from "../dialogs";
 
 type Annot =
   | { id: number; kind: "text"; x: number; y: number; text: string; size: number; color: string }
@@ -47,7 +48,7 @@ function hexToRgb(hex: string) {
   return rgb(((n >> 16) & 255) / 255, ((n >> 8) & 255) / 255, (n & 255) / 255);
 }
 
-export default function PdfEditor({ file }: { file: File }) {
+export default function PdfEditor({ file, startTool }: { file: File; startTool?: string }) {
   const [sources, setSources] = useState<Src[]>([]);
   const [pages, setPages] = useState<PageRef[]>([]);
   const [current, setCurrent] = useState<string | null>(null);
@@ -58,7 +59,7 @@ export default function PdfEditor({ file }: { file: File }) {
   const [zoom, setZoom] = useState(1);
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState<string | null>(null);
-  const [sigOpen, setSigOpen] = useState(false);
+  const [sigOpen, setSigOpen] = useState(startTool === "signature");
   const [compressOpen, setCompressOpen] = useState(false);
   const [activeAnnot, setActiveAnnot] = useState<number | null>(null);
   const sourcesRef = useRef<Src[]>([]);
@@ -124,7 +125,7 @@ export default function PdfEditor({ file }: { file: File }) {
 
   const deletePages = () => {
     if (!targetKeys.length) return;
-    if (pages.length - targetKeys.length < 1) return alert("A PDF needs at least one page.");
+    if (pages.length - targetKeys.length < 1) return notify("A PDF needs at least one page.");
     const idx = pages.findIndex((p) => p.key === targetKeys[0]);
     const rest = pages.filter((p) => !targetKeys.includes(p.key));
     setPages(rest);
@@ -178,7 +179,7 @@ export default function PdfEditor({ file }: { file: File }) {
       }
       insertAfterCurrent(all);
     } catch (e: any) {
-      alert("Couldn't add: " + (e?.message ?? e));
+      notify("Couldn't add: " + (e?.message ?? e));
     } finally {
       setBusy(null);
     }
@@ -219,7 +220,7 @@ export default function PdfEditor({ file }: { file: File }) {
       addImageAnnot(blob, img.naturalWidth / img.naturalHeight);
       URL.revokeObjectURL(url);
     };
-    img.onerror = () => alert("That image can't be read.");
+    img.onerror = () => notify("That image can't be read.");
     img.src = url;
   };
 
@@ -247,7 +248,7 @@ export default function PdfEditor({ file }: { file: File }) {
     try {
       await fn();
     } catch (e: any) {
-      alert(e?.message ?? String(e));
+      notify(e?.message ?? String(e));
     } finally {
       setBusy(null);
     }
@@ -306,7 +307,7 @@ export default function PdfEditor({ file }: { file: File }) {
         chunks.push(lines.join("\n"));
       }
       const text = chunks.join("\n\n\f\n\n");
-      if (!text.trim()) alert("No text layer found — this PDF is probably a scan (images only).");
+      if (!text.trim()) notify("No text layer found — this PDF is probably a scan (images only).");
       downloadBlob(new Blob([text], { type: "text/plain" }), `${baseName(file.name)}.txt`);
     });
 
@@ -882,7 +883,7 @@ function CompressDialog({
         : base;
       setResult(out);
     } catch (e: any) {
-      alert(e?.message ?? e);
+      notify(e?.message ?? e);
     } finally {
       setProgress(null);
     }

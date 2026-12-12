@@ -3,3 +3,7 @@ dist/
 dev-dist/
 *.log
 .DS_Store
+app/public/vendor/
+app/release/
+app/android/app/build/
+app/android/.gradle/

@@ -13,7 +13,16 @@ export default defineConfig({
       includeAssets: ["icon.svg"],
       workbox: {
         globPatterns: ["**/*.{js,mjs,css,html,svg,png,woff2}"],
+        // The big engines (video, OCR, PDF security) are cached the first time they are used.
+        globIgnores: ["vendor/**"],
         maximumFileSizeToCacheInBytes: 15 * 1024 * 1024,
+        runtimeCaching: [
+          {
+            urlPattern: ({ url }: { url: URL }) => url.pathname.includes("/vendor/"),
+            handler: "CacheFirst",
+            options: { cacheName: "engines", expiration: { maxEntries: 40 } },
+          },
+        ],
       },
       manifest: {
         name: "AnyFile Studio",
@@ -31,7 +40,12 @@ export default defineConfig({
             action: ".",
             accept: {
               "application/pdf": [".pdf"],
-              "image/*": [".png", ".jpg", ".jpeg", ".webp", ".gif", ".bmp"],
+              "image/*": [".png", ".jpg", ".jpeg", ".webp", ".gif", ".bmp", ".heic", ".heif", ".tif", ".tiff", ".avif"],
+              "video/*": [".mp4", ".mov", ".mkv", ".webm", ".avi"],
+              "audio/*": [".mp3", ".wav", ".m4a", ".flac", ".ogg"],
+              "application/zip": [".zip"],
+              "application/epub+zip": [".epub"],
+              "application/vnd.openxmlformats-officedocument.presentationml.presentation": [".pptx"],
               "application/vnd.openxmlformats-officedocument.wordprocessingml.document": [".docx"],
               "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet": [".xlsx"],
               "text/*": [".txt", ".md", ".csv", ".json", ".html", ".xml"],
@@ -41,5 +55,6 @@ export default defineConfig({
       } as any,
     }),
   ],
-  build: { chunkSizeWarningLimit: 4000 },
+  optimizeDeps: { exclude: ["@ffmpeg/ffmpeg", "@ffmpeg/util"] },
+  build: { chunkSizeWarningLimit: 4000, target: "es2020" },
 });

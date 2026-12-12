@@ -1,38 +1,78 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { marked } from "marked";
-import { baseName, downloadBlob, extOf, printHtml, escapeHtml } from "../utils";
+import { EditorView, basicSetup } from "codemirror";
+import { Compartment, EditorState } from "@codemirror/state";
+import { keymap } from "@codemirror/view";
+import { indentWithTab } from "@codemirror/commands";
+import { openSearchPanel } from "@codemirror/search";
+import { LanguageDescription } from "@codemirror/language";
+import { languages } from "@codemirror/language-data";
+import { oneDarkHighlightStyle } from "./cmTheme";
+import { syntaxHighlighting, defaultHighlightStyle } from "@codemirror/language";
+import { baseName, extOf, escapeHtml } from "../utils";
+import { saveFile } from "../platform";
+import { ask } from "../dialogs";
+import { htmlToPdf } from "../renderPdf";
+
+const LANG_NAMES: Record<string, string> = { env: "Properties files", conf: "Properties files", cfg: "Properties files", log: "" };
 
 export default function TextEditor({ file }: { file: File }) {
   const [text, setText] = useState<string | null>(null);
   const [wrap, setWrap] = useState(true);
   const [fontSize, setFontSize] = useState(14);
-  const [findOpen, setFindOpen] = useState(false);
-  const [find, setFind] = useState("");
-  const [replace, setReplace] = useState("");
-  const [matchCase, setMatchCase] = useState(false);
   const [message, setMessage] = useState<string | null>(null);
+  const [langName, setLangName] = useState("Plain text");
   const ext = extOf(file.name);
   const isMd = ext === "md" || ext === "markdown";
   const isJson = ext === "json" || file.type.includes("json");
   const [preview, setPreview] = useState(isMd);
-  const area = useRef<HTMLTextAreaElement>(null);
-  const findInput = useRef<HTMLInputElement>(null);
+  const host = useRef<HTMLDivElement>(null);
+  const view = useRef<EditorView | null>(null);
+  const comps = useRef({ wrap: new Compartment(), lang: new Compartment(), font: new Compartment() });
 
   useEffect(() => {
-    file.text().then(setText);
+    let cancelled = false;
+    file.text().then((t) => {
+      if (cancelled || !host.current) return;
+      setText(t);
+      const dark = window.matchMedia("(prefers-color-scheme: dark)").matches;
+      const v = new EditorView({
+        parent: host.current,
+        state: EditorState.create({
+          doc: t,
+          extensions: [
+            basicSetup,
+            keymap.of([indentWithTab, { key: "Mod-s", preventDefault: true, run: () => (save(), true) }]),
+            syntaxHighlighting(dark ? oneDarkHighlightStyle : defaultHighlightStyle, { fallback: true }),
+            comps.current.wrap.of(EditorView.lineWrapping),
+            comps.current.lang.of([]),
+            comps.current.font.of(EditorView.theme({ "&": { fontSize: "14px" } })),
+            EditorView.updateListener.of((u) => u.docChanged && setText(u.state.doc.toString())),
+          ],
+        }),
+      });
+      view.current = v;
+      const name = LANG_NAMES[ext] ?? null;
+      const desc = name === "" ? null : name ? languages.find((l) => l.name === name) : LanguageDescription.matchFilename(languages, file.name);
+      if (desc) {
+        setLangName(desc.name);
+        desc.load().then((support) => v.dispatch({ effects: comps.current.lang.reconfigure(support) }));
+      }
+    });
+    return () => {
+      cancelled = true;
+      view.current?.destroy();
+      view.current = null;
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [file]);
 
   useEffect(() => {
-    const onKey = (e: KeyboardEvent) => {
-      if ((e.ctrlKey || e.metaKey) && (e.key === "f" || e.key === "h") && area.current?.offsetParent) {
-        e.preventDefault();
-        setFindOpen(true);
-        setTimeout(() => findInput.current?.focus(), 0);
-      }
-    };
-    window.addEventListener("keydown", onKey);
-    return () => window.removeEventListener("keydown", onKey);
-  }, []);
+    view.current?.dispatch({ effects: comps.current.wrap.reconfigure(wrap ? EditorView.lineWrapping : []) });
+  }, [wrap]);
+  useEffect(() => {
+    view.current?.dispatch({ effects: comps.current.font.reconfigure(EditorView.theme({ "&": { fontSize: fontSize + "px" } })) });
+  }, [fontSize]);
 
   const stats = useMemo(() => {
     const t = text ?? "";
@@ -46,81 +86,58 @@ export default function TextEditor({ file }: { file: File }) {
     setTimeout(() => setMessage(null), 2500);
   };
 
-  const regex = () => new RegExp(find.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"), matchCase ? "g" : "gi");
+  const current = () => view.current?.state.doc.toString() ?? text ?? "";
 
-  const findNext = () => {
-    if (!find || text == null) return;
-    const ta = area.current!;
-    const hay = matchCase ? text : text.toLowerCase();
-    const needle = matchCase ? find : find.toLowerCase();
-    let i = hay.indexOf(needle, ta.selectionEnd);
-    if (i < 0) i = hay.indexOf(needle);
-    if (i < 0) return flash("Not found");
-    ta.focus();
-    ta.setSelectionRange(i, i + find.length);
-    const line = text.slice(0, i).split("\n").length;
-    ta.scrollTop = Math.max(0, (line - 5) * fontSize * 1.5);
-  };
-
-  const replaceAll = () => {
-    if (!find || text == null) return;
-    const n = (text.match(regex()) ?? []).length;
-    setText(text.replace(regex(), () => replace));
-    flash(`Replaced ${n} occurrence${n === 1 ? "" : "s"}`);
+  const replaceAllText = (next: string) => {
+    const v = view.current;
+    if (!v) return;
+    v.dispatch({ changes: { from: 0, to: v.state.doc.length, insert: next } });
   };
 
   const formatJson = (indent: number | undefined) => {
     try {
-      setText(JSON.stringify(JSON.parse(text ?? ""), null, indent));
+      replaceAllText(JSON.stringify(JSON.parse(current()), null, indent));
       flash(indent ? "Formatted" : "Minified");
     } catch (e: any) {
       flash("Invalid JSON: " + e.message);
     }
   };
 
+  /** Apply to the selection, or the whole text when nothing is selected. */
   const transform = (fn: (s: string) => string) => {
-    const ta = area.current!;
-    const { selectionStart: a, selectionEnd: b } = ta;
-    if (a === b) setText(fn(text ?? ""));
-    else setText(text!.slice(0, a) + fn(text!.slice(a, b)) + text!.slice(b));
+    const v = view.current;
+    if (!v) return;
+    const sel = v.state.selection.main;
+    if (sel.empty) replaceAllText(fn(current()));
+    else v.dispatch({ changes: { from: sel.from, to: sel.to, insert: fn(v.state.sliceDoc(sel.from, sel.to)) } });
+    v.focus();
   };
 
-  const save = (asExt?: string) => {
+  const save = async (asExt?: string) => {
     const name = asExt ? `${baseName(file.name)}.${asExt}` : file.name;
-    let content = text ?? "";
+    let content = current();
     let type = file.type || "text/plain";
     if (asExt === "html" && isMd) {
       content = `<!doctype html><html><head><meta charset="utf-8"><title>${escapeHtml(baseName(file.name))}</title></head><body>${marked.parse(content)}</body></html>`;
       type = "text/html";
     }
-    downloadBlob(new Blob([content], { type }), name);
+    await saveFile(new Blob([content], { type }), name);
   };
 
-  const onKeyDown = (e: React.KeyboardEvent<HTMLTextAreaElement>) => {
-    if (e.key === "Tab") {
-      e.preventDefault();
-      const ta = e.currentTarget;
-      const { selectionStart: a, selectionEnd: b } = ta;
-      const next = text!.slice(0, a) + "  " + text!.slice(b);
-      setText(next);
-      requestAnimationFrame(() => ta.setSelectionRange(a + 2, a + 2));
-    }
-    if ((e.ctrlKey || e.metaKey) && e.key === "s") {
-      e.preventDefault();
-      save();
-    }
+  const savePdf = async () => {
+    const body = isMd ? (marked.parse(current()) as string) : `<pre>${escapeHtml(current())}</pre>`;
+    const bytes = await htmlToPdf(body, { css: "pre{white-space:pre-wrap;font-size:12px}" });
+    await saveFile(new Blob([bytes], { type: "application/pdf" }), `${baseName(file.name)}.pdf`);
   };
-
-  if (text == null) return <div className="loading">Opening…</div>;
 
   return (
     <div className="editor text-editor">
       <div className="toolbar">
         <div className="group">
-          <button className={"btn" + (findOpen ? " on" : "")} onClick={() => setFindOpen(!findOpen)}>Find & replace</button>
+          <button className="btn" onClick={() => view.current && openSearchPanel(view.current)}>Find & replace</button>
           <button className={"btn" + (wrap ? " on" : "")} onClick={() => setWrap(!wrap)}>Wrap</button>
-          <button className="btn" onClick={() => setFontSize((s) => Math.max(10, s - 1))}>A−</button>
-          <button className="btn" onClick={() => setFontSize((s) => Math.min(28, s + 1))}>A+</button>
+          <button className="btn" onClick={() => setFontSize((s) => Math.max(10, s - 1))} aria-label="Smaller text">A−</button>
+          <button className="btn" onClick={() => setFontSize((s) => Math.min(28, s + 1))} aria-label="Bigger text">A+</button>
         </div>
         <div className="group">
           <span className="group-label">Text</span>
@@ -128,6 +145,7 @@ export default function TextEditor({ file }: { file: File }) {
           <button className="btn" onClick={() => transform((s) => s.toLowerCase())}>lower</button>
           <button className="btn" onClick={() => transform((s) => s.split("\n").map((l) => l.trimEnd()).join("\n"))}>Trim spaces</button>
           <button className="btn" onClick={() => transform((s) => s.split("\n").sort((a, b) => a.localeCompare(b)).join("\n"))}>Sort lines</button>
+          <button className="btn" onClick={() => transform((s) => Array.from(new Set(s.split("\n"))).join("\n"))}>Remove duplicates</button>
         </div>
         {isJson && (
           <div className="group">
@@ -150,37 +168,25 @@ export default function TextEditor({ file }: { file: File }) {
               <button onClick={() => save("txt")}>Plain text (.txt)</button>
               <button onClick={() => save("md")}>Markdown (.md)</button>
               <button onClick={() => save("html")}>{isMd ? "Web page from Markdown (.html)" : "HTML (.html)"}</button>
-              <button onClick={() => printHtml(file.name, isMd ? (marked.parse(text) as string) : `<pre style="white-space:pre-wrap">${escapeHtml(text)}</pre>`)}>Print / PDF</button>
-              <button onClick={() => { const e = prompt("File extension (e.g. py, json, csv):", ext || "txt"); if (e) save(e.replace(/^\./, "")); }}>Other…</button>
+              <button onClick={savePdf}>PDF (.pdf)</button>
+              <button
+                onClick={async () => {
+                  const e = await ask("File extension (e.g. py, json, csv):", ext || "txt");
+                  if (e) save(e.replace(/^\./, ""));
+                }}
+              >
+                Other…
+              </button>
             </div>
           </details>
         </div>
       </div>
-      {findOpen && (
-        <div className="findbar">
-          <input ref={findInput} placeholder="Find" value={find} onChange={(e) => setFind(e.target.value)} onKeyDown={(e) => e.key === "Enter" && findNext()} />
-          <input placeholder="Replace with" value={replace} onChange={(e) => setReplace(e.target.value)} />
-          <label className="small"><input type="checkbox" checked={matchCase} onChange={(e) => setMatchCase(e.target.checked)} /> Match case</label>
-          <button className="btn" onClick={findNext}>Next</button>
-          <button className="btn" onClick={replaceAll}>Replace all</button>
-          {find && <span className="muted small">{(text.match(regex()) ?? []).length} matches</span>}
-        </div>
-      )}
       <div className={"text-body" + (isMd && preview ? " split" : "")}>
-        <textarea
-          ref={area}
-          className="code"
-          value={text}
-          onChange={(e) => setText(e.target.value)}
-          onKeyDown={onKeyDown}
-          spellCheck={isMd || ext === "txt"}
-          wrap={wrap ? "soft" : "off"}
-          style={{ fontSize, whiteSpace: wrap ? "pre-wrap" : "pre" }}
-        />
+        <div ref={host} className="cm-host" />
         {isMd && preview && <div className="md-preview" dangerouslySetInnerHTML={{ __html: html }} />}
       </div>
       <div className="statusbar muted small">
-        {stats.lines} lines · {stats.words} words · {stats.chars} characters
+        {text == null ? "Opening…" : `${langName} · ${stats.lines} lines · ${stats.words} words · ${stats.chars} characters`}
         {message && <span className="flash"> · {message}</span>}
       </div>
     </div>
