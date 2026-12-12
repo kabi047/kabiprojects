@@ -15,7 +15,7 @@ win:
   icon: build/icon.png
   target:
     - target: nsis
-      arch: [x64, arm64]
+      arch: [x64]
     - target: appx
       arch: [x64, arm64]
   fileAssociations:
