@@ -9,7 +9,7 @@ name: Build apps
 
 on:
   push:
-    branches: ["**"]
+    branches: [main, master]
     tags: ["v*"]
     paths: ["app/**", ".github/workflows/build-apps.yml"]
   pull_request:

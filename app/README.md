@@ -1,64 +1,85 @@
 # AnyFile Studio
 
-An offline app that opens, edits and converts PDFs, images, Word documents, spreadsheets, text, code and media.
-Everything runs on your device. Files are never uploaded, and once the app has loaded it works with no internet.
+One app that opens, edits and converts almost any file. It runs on **Windows**, **Android** and the web.
+Everything happens on the device:
 
-It's a Progressive Web App (PWA). Host it once on any static web host, open it, and click **Install** in the
-browser's address bar. You then get a desktop or phone app that starts offline. When installed, it also appears
-in the operating system's "Open with" menu for PDFs, images, .docx, .xlsx and text files.
+- No account, no uploads and no tracking.
+- The Android app has no internet permission.
+- The Windows app blocks all network access.
 
-## What it can do
+**To publish in the Google Play Store and Microsoft Store, read [`store/PUBLISHING.md`](store/PUBLISHING.md).**
+The store listing text and the privacy policy are in [`store/`](store/).
 
-| File type | Open | Edit | Save / convert to |
-|---|---|---|---|
-| **PDF** | view all pages | reorder (drag), rotate, delete, insert blank pages, merge other PDFs or images, add text (any language), whiteout, highlight, boxes, freehand drawing, images, signatures | PDF, compressed PDF, extracted pages, one PDF per page, PNG/JPG per page, plain text |
-| **Images** (PNG, JPG, WebP, GIF, BMP, SVG, AVIF) | ✓ | crop, resize, rotate, flip, brightness/contrast/saturation, black & white, sepia, blur, draw, add text, undo/redo | PNG, JPG, WebP (with quality slider and size preview), PDF |
-| **Word** (.docx), HTML, Markdown, RTF, ODT, old .doc (text only) | ✓ | rich text: headings, bold/italic/underline/strike, colours, highlight, lists, alignment, links, images, tables | Word (.docx), PDF (via print), HTML, Markdown, plain text |
-| **Spreadsheets** (.xlsx, .xls, .ods, .csv, .tsv) | ✓ (all sheets) | edit cells, formulas kept, add/delete rows and columns, sort, paste blocks from Excel, add/rename/delete sheets | Excel (.xlsx), CSV, OpenDocument (.ods), HTML, PDF (via print) |
-| **Text & code** (txt, md, json, xml, yaml, js, py, …) | ✓ | find & replace, case changes, sort lines, trim, Markdown live preview, JSON format/minify | same file, .txt, .md, .html, PDF, any extension |
-| **Audio & video** | play | change speed, save a video frame as an image | — |
-| **Anything else** | hex viewer | can be re-opened with the text editor ("Open with") | — |
+## Tools (72)
 
-Quick tools on the home screen: **Images → PDF**, **Merge PDFs**, and **batch compress/convert images**.
+| Group | Tools |
+|---|---|
+| **Organize PDF** | Merge (PDFs + images), Split (each page / every N / ranges), Remove pages, Extract pages, Organize visually, Rotate |
+| **Optimize PDF** | Compress (lossless / recommended / extreme), Repair, OCR (searchable PDF) |
+| **Convert to PDF** | JPG/PNG/HEIC/RAW/TIFF/PSD → PDF, Scan to PDF (camera, document clean-up), Word, PowerPoint, Excel, HTML, Text/Markdown/code |
+| **Convert from PDF** | PDF → JPG/PNG/WebP, Word (editable or exact), PowerPoint, Excel, Text |
+| **Edit & sign** | Edit PDF (text, images, shapes, highlight, draw, white-out), Sign, Watermark (text/image), Page numbers, Crop, Redact (true removal), Flatten, Grayscale, Properties |
+| **Security** | Protect with password (AES-256), Unlock, Compare documents |
+| **Images** | Compress, Resize, Convert (JPG/PNG/WebP/BMP/ICO), HEIC → JPG, RAW → JPG, Rotate/flip, Watermark, Remove GPS & metadata, Photo editor, Image → text (OCR) |
+| **Video & audio** | Convert video (MP4/MOV/MKV/WebM/AVI), Compress video, Trim, Video → MP3, Video → GIF, Mute, Rotate/resize, Change speed, Screenshot, Convert audio, Volume/normalise, Join audio, Photo slideshow |
+| **Documents & data** | Word editor, Word → TXT/HTML/MD, Text/MD/HTML → Word, PowerPoint viewer & → images, Spreadsheet editor, Excel ⇄ CSV ⇄ JSON ⇄ ODS, Markdown ⇄ HTML, Code editor (100+ languages), EPUB reader |
+| **Files** | Create ZIP, Open/extract ZIP, Checksums (SHA-1/256/512), Base64 |
 
-## Run it
+Any other file opens in a viewer: a hex viewer for unknown files, and "Open with" lets you choose a different viewer.
+
+Engines bundled inside the app:
+- pdf.js and pdf-lib (PDF)
+- QPDF compiled to WebAssembly (passwords and repair)
+- FFmpeg compiled to WebAssembly (video and audio)
+- Tesseract (OCR, with the English model)
+- SheetJS, mammoth and docx (Office files)
+- heic2any, UTIF and ag-psd (HEIC, TIFF and PSD images)
+- CodeMirror (code editor)
+
+## Project layout
+
+```
+app/
+  src/              React + TypeScript app (shared by every platform)
+    tools/          tool registry (declarative options + run functions) and the ToolRunner screen
+    engines/        PDF, image, OCR, video, QPDF and Office conversion engines
+    editors/        PDF, image, Word, spreadsheet, code, slides, ZIP, EPUB, media and hex editors/viewers
+    platform.ts     saving files on Windows (native dialog), Android (Documents + share) and web
+  electron/         Windows desktop shell (network blocked, Save dialogs, Open with)
+  android/          Android project (Capacitor), incl. the Open with / Share plugin
+  store/            privacy policy, store listing, publishing guide, store icon
+  tests/            browser tests: e2e.cjs (editors) and tools.cjs (59 real conversions)
+.github/workflows/build-apps.yml   builds and tests everything on every push
+```
+
+## Build
+
+Normally GitHub Actions builds everything. To build on your own computer:
 
 ```bash
 cd app
-npm install
-npm run dev        # development server
-npm run build      # production build in app/dist
-npm run preview    # serve the production build on http://localhost:4173
+npm ci
+npm run dev                  # develop in the browser
+npm run build                # web build in dist/ (also used by the apps)
+npm run dist:win             # Windows installer + .appx in release/  (on Windows)
+npx cap sync android && cd android && ./gradlew assembleDebug   # Android APK (needs JDK 21 + Android SDK)
 ```
-
-To publish it, upload `app/dist` to any static host (GitHub Pages, Netlify, Cloudflare Pages, Vercel, or your
-own server). It needs no backend. The app uses relative paths, so it also works from a sub-folder.
 
 ## Tests
 
-`tests/e2e.cjs` drives the real app in Chromium. It creates sample PDF, DOCX, XLSX, Markdown, JSON and binary
-files, edits each one, saves them, and checks the downloaded files (page rotations, .docx round-trip, formulas
-in .xlsx, CSV output, and so on). It also reloads the app with the network turned off to confirm it works offline.
-
 ```bash
-npm run build && npm run preview   # in one terminal
-npm run test:e2e                   # in another (needs Playwright + Chromium)
+npm run build && npm run preview   # terminal 1
+npm run test:e2e                   # terminal 2: editors (20 checks)
+npm run test:tools                 # all tools on real files (59 checks; needs ffmpeg, ImageMagick, poppler, Pillow)
 ```
 
 ## Known limits
 
-- **PDF:** you can add text and cover old text with whiteout, but you can't change the existing text in place.
-  "Recommended" and "Smallest" compression turn pages into images, so their text is no longer selectable.
-  "Light" keeps the text.
-- **Word:** complex layouts (text boxes, columns, exact fonts, tracked changes) are simplified when opened.
-- **Spreadsheets:** formulas are kept and saved, but they are shown as text in the app. Excel and LibreOffice
-  calculate them when the file is opened. Cell styling (colours, fonts, merged cells) isn't kept.
-- **PowerPoint, HEIC photos and some video codecs** can't be edited. HEIC and some video formats only open if
-  the browser on that device supports them.
-
-## How it's built
-
-React + TypeScript + Vite, with `vite-plugin-pwa` for the offline service worker. File handling uses pdf.js
-(PDF rendering), pdf-lib (PDF editing), mammoth (reading .docx), docx (writing .docx), SheetJS (spreadsheets),
-marked (Markdown) and the browser's canvas (images). All of these are bundled and precached, so nothing is
-fetched from the network at runtime.
+- **PDF editing** adds content on top of the page. Existing text can be covered with white-out but not retyped in place.
+  "Recommended" and "extreme" compression turn pages into images; use OCR afterwards to make them searchable again.
+- **Office → PDF** renders the document's layout as images with an invisible text layer, so text stays searchable.
+  Complex Word and PowerPoint layouts (text boxes, SmartArt, charts) are simplified.
+- **RAW photos** use the full-size preview the camera stores inside the file; there is no RAW development.
+- **Video** runs on the device's CPU through WebAssembly. Long or 4K videos work, but slowly.
+- **OCR** ships with English. More languages can be added by including more Tesseract language files.
+- **Old binary formats** (.doc, .ppt, .xls) open as text or data only. Save them as .docx, .pptx or .xlsx for full support.
